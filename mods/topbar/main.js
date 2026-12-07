@@ -2,7 +2,7 @@
 // The block it sits in drags the window.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, run, window } from "herdr";
+import { theme, run, window, updates, openOverlay } from "herdr";
 
 const ICONS = "mods/topbar/icons";
 
@@ -13,15 +13,28 @@ export default class Topbar extends View {
     // macOS draws its traffic lights over the layout: leave them room.
     const lights = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen ? 72 : 10;
 
+    const hasUpdate = Boolean(updates()?.app?.ready);
+    const updateDot = hasUpdate
+      ? div()
+          .absolute()
+          .top(4)
+          .right(4)
+          .size(6)
+          .rounded(3)
+          .bg(t.accent)
+      : null;
+
     const button = (id, label, action) =>
       div()
         .id(id)
+        .relative()
         .size(26)
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded(6)
+        .cursor_pointer()
         .text_color(t.dim)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -57,8 +70,26 @@ export default class Topbar extends View {
         button("btn-search", svg(`${ICONS}/search.svg`).size(16), () => run("mod.open", { name: "picker" }))
           .tooltip("搜尋命令與專案 (Search)")
       )
+      .child(
+        button("btn-top-templates", svg("mods/workspace-chrome/file-text.svg").size(16), () =>
+          openOverlay({ mod: "template-manager", kind: "dialog", width: 840, height: 620 })
+        ).tooltip("範本管理 (Template Manager)")
+      )
+      .child(
+        button("btn-top-mods", svg("mods/workspace-chrome/layers.svg").size(16), () =>
+          run("mod.open", { name: "mod-manager" })
+        ).tooltip("模組管理 (Mod Manager)")
+      )
+      .child(
+        button("btn-top-settings", svg("mods/workspace-chrome/settings.svg").size(16), () =>
+          run("app.settings")
+        )
+          .tooltip("設定 (Settings)")
+          .when(Boolean(updateDot), (el) => el.child(updateDot))
+      )
       .when(w?.buttons, (el) =>
         el
+          .child(div().w(1).h(14).mx(3).bg(t.border))
           .child(
             button(
               "minimize",

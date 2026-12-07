@@ -91,7 +91,7 @@ export default class Tabs extends View {
   // The side panel is remembered per space: switching shows that space's choice
   // (closed if it never had one), and opening or closing it records it.
   syncPanel(space, panel, body, enabled) {
-    if (!space || !panel) return;
+    if (!space || !panel || !body) return;
     const now = panel.hidden ? null : body?.active ?? null;
     if (space.id !== this.space) {
       const first = this.space === undefined;

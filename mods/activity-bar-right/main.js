@@ -16,10 +16,14 @@ export default class RightActivityBar extends View {
     const t = theme();
     const root = layout();
     const panel = find(root, "panel");
-    const body = find(root, "panel-body");
+    const topStack = find(root, "panel-top");
+    const bottomStack = find(root, "panel-bottom");
 
-    const isPanelOpen = panel && !panel.hidden;
-    const activeChild = body?.active ?? "changes";
+    const isPanelOpen = Boolean(panel && !panel.hidden);
+    const isTopOpen = isPanelOpen && !topStack?.hidden;
+    const isBottomOpen = isPanelOpen && !bottomStack?.hidden;
+    const activeTop = topStack?.active ?? "changes";
+    const activeBottom = bottomStack?.active ?? "openspec";
 
     const item = (id, icon, label, active, onClick, badge) => {
       return div()
@@ -60,18 +64,26 @@ export default class RightActivityBar extends View {
         .when(Boolean(badge), (el) => el.child(badge));
     };
 
-    const togglePanel = (targetId) => {
+    const toggleSection = (stackId, otherStackId, childId, defaultChild) => {
       const curRoot = layout();
       const curPanel = find(curRoot, "panel");
-      const curBody = find(curRoot, "panel-body");
-      const currentlyOpen = curPanel && !curPanel.hidden;
-      const currentlyActive = curBody?.active;
+      const curStack = find(curRoot, stackId);
+      const curOther = find(curRoot, otherStackId);
+      const panelOpen = Boolean(curPanel && !curPanel.hidden);
+      const stackOpen = panelOpen && !curStack?.hidden;
+      const otherOpen = panelOpen && !curOther?.hidden;
 
-      if (currentlyOpen && currentlyActive === targetId) {
-        run("layout.hide", { id: "panel" });
+      if (stackOpen && (curStack?.active ?? defaultChild) === childId) {
+        run("layout.hide", { id: stackId });
+        if (!otherOpen) {
+          run("layout.hide", { id: "panel" });
+        }
       } else {
-        run("layout.select", { stack: "panel-body", child: targetId });
-        run("layout.show", { id: "panel" });
+        run("layout.select", { stack: stackId, child: childId });
+        run("layout.show", { id: stackId });
+        if (!panelOpen) {
+          run("layout.show", { id: "panel" });
+        }
       }
     };
 
@@ -86,19 +98,19 @@ export default class RightActivityBar extends View {
           "btn-act-git",
           "git-branch",
           "版本控制與變更 (Source Control)",
-          isPanelOpen && activeChild === "changes",
-          () => togglePanel("changes")
+          isTopOpen && activeTop === "changes",
+          () => toggleSection("panel-top", "panel-bottom", "changes", "changes")
         )
       )
+      .child(div().flex_1())
       .child(
         item(
           "btn-act-openspec",
           "mods/openspec/icons/list-todo.svg",
           "OpenSpec 規格與變更 (OpenSpec Changes)",
-          isPanelOpen && activeChild === "openspec",
-          () => togglePanel("openspec")
+          isBottomOpen && activeBottom === "openspec",
+          () => toggleSection("panel-bottom", "panel-top", "openspec", "openspec")
         )
-      )
-      .child(div().flex_1());
+      );
   }
 }

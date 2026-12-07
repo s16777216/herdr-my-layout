@@ -151,28 +151,49 @@
         {
           "id": "panel",
           "type": "column",
+          "divider": {
+            "width": 1,
+            "color": "border",
+            "hover": "accent",
+            "active": "accent"
+          },
           "children": [
+            {
+              "id": "panel-top",
+              "type": "stack",
+              "active": "changes",
+              "size": {
+                "weight": 1
+              },
+              "min": 90,
+              "children": [
                 {
-                  "id": "panel-body",
-                  "type": "stack",
-                  "children": [
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "git"
-                      }
-                    },
-                    {
-                      "id": "openspec",
-                      "type": "block",
-                      "content": {
-                        "mod": "openspec"
-                      }
-                    }
-                  ],
-                  "active": "changes"
+                  "id": "changes",
+                  "type": "block",
+                  "content": {
+                    "mod": "git"
+                  }
                 }
+              ]
+            },
+            {
+              "id": "panel-bottom",
+              "type": "stack",
+              "active": "openspec",
+              "size": {
+                "weight": 1
+              },
+              "min": 90,
+              "children": [
+                {
+                  "id": "openspec",
+                  "type": "block",
+                  "content": {
+                    "mod": "openspec"
+                  }
+                }
+              ]
+            }
           ],
           "size": {
             "px": 320

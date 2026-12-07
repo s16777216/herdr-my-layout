@@ -241,10 +241,31 @@ export default class CodeEditorPane extends View {
         tab: this.tabId,
         space: this.spaceId,
         file: targetNorm,
-        rawFile: this.file
+        rawFile: this.file,
+        isDirty: Boolean(this.isDirty),
+        isMarkdown: Boolean(this.isMarkdown),
+        mdPreview: Boolean(this.mdPreview),
+        isImage: Boolean(this.isImage),
+        imgWidth: this.imgWidth || 0,
+        imgHeight: this.imgHeight || 0,
+        isFit: Boolean(this.isFit),
+        zoom: this.zoom ?? 1.0
       };
       const cur = nextMap[this.paneId];
-      if (!cur || cur.file !== entry.file || cur.tab !== entry.tab || cur.space !== entry.space) {
+      if (
+        !cur ||
+        cur.file !== entry.file ||
+        cur.tab !== entry.tab ||
+        cur.space !== entry.space ||
+        cur.isDirty !== entry.isDirty ||
+        cur.isMarkdown !== entry.isMarkdown ||
+        cur.mdPreview !== entry.mdPreview ||
+        cur.isImage !== entry.isImage ||
+        cur.imgWidth !== entry.imgWidth ||
+        cur.imgHeight !== entry.imgHeight ||
+        cur.isFit !== entry.isFit ||
+        cur.zoom !== entry.zoom
+      ) {
         nextMap[this.paneId] = entry;
         changed = true;
       }
@@ -476,16 +497,32 @@ export default class CodeEditorPane extends View {
     cx.notify();
   }
 
+  handleEditorCommand() {
+    if (!this.paneId) return false;
+    const cmd = shared("pierre-tree-files.editor_cmd");
+    if (!cmd || cmd.pane !== this.paneId || !cmd.seq || cmd.seq === this.lastEditorCmdSeq) return false;
+    this.lastEditorCmdSeq = cmd.seq;
+    const noopCx = { notify: () => {} };
+    if (cmd.action === "md_preview") this.setMarkdownPreview(true, noopCx);
+    else if (cmd.action === "md_source") this.setMarkdownPreview(false, noopCx);
+    else if (cmd.action === "revert") this.revert(noopCx);
+    else if (cmd.action === "zoom_in") this.zoomIn(noopCx);
+    else if (cmd.action === "zoom_out") this.zoomOut(noopCx);
+    else if (cmd.action === "toggle_fit") this.toggleFit(noopCx);
+    else if (cmd.action === "save") {
+      this.save({ notify: () => this.syncOpenFileRegistry() });
+    }
+    return true;
+  }
+
   render(cx) {
     this.syncOpenFileRegistry();
+    if (this.handleEditorCommand()) {
+      this.syncOpenFileRegistry();
+    }
     const t = theme();
-    const breadcrumbs = getBreadcrumbs(this.file);
-    const fileName = breadcrumbs.length ? breadcrumbs[breadcrumbs.length - 1] : "Untitled";
-    const parentCrumbs = breadcrumbs.slice(0, -1);
-    const lang = getLanguage(this.file);
 
     if (this.isImage) {
-      const zoomLabel = this.isFit ? "Fit" : `${Math.round(this.zoom * 100)}%`;
       const scaledW = this.imgWidth > 0 && !this.isFit ? Math.round(this.imgWidth * this.zoom) : null;
       const scaledH = this.imgHeight > 0 && !this.isFit ? Math.round(this.imgHeight * this.zoom) : null;
 
@@ -500,45 +537,6 @@ export default class CodeEditorPane extends View {
             this.resetFit(cx);
           }
         })
-        // Top Breadcrumb Bar (不顯示格式標籤，維持乾淨麵包屑與縮放控制項)
-        .child(
-          h_flex().h(26).flex_none().px(10).gap(5).items_center().border_b(1).border_color(t.border).bg(t.background)
-            .children(parentCrumbs.map(seg => (
-              h_flex().gap(5).items_center().children([
-                div().text_size(11).text_color(t.dim).child(seg),
-                div().text_size(10).text_color(t.dim).child("›")
-              ])
-            )))
-            .child(div().font_semibold().text_size(12).text_color(t.foreground).child(fileName))
-            .when(Boolean(this.imgWidth && this.imgHeight), el => el.child(
-              div().text_size(10).text_color(t.dim).child(`${this.imgWidth}×${this.imgHeight}`)
-            ))
-            .child(div().flex_1())
-            // Zoom controls
-            .child(
-              h_flex().gap(2).items_center().children([
-                // Zoom out
-                div().id("btn-zoom-out").size(20).flex().items_center().justify_center().rounded(4).cursor_pointer()
-                  .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-                  .tooltip("縮小 (-)")
-                  .on_click((_e, cx) => this.zoomOut(cx))
-                  .child(div().font_bold().text_size(14).child("−")),
-                // Zoom level / Fit toggle
-                div().id("btn-zoom-fit").h(20).px(6).flex().items_center().justify_center().rounded(4).cursor_pointer()
-                  .text_color(this.isFit ? t.accent : t.foreground).bg(t.raised)
-                  .hover(s => s.bg(t.hover))
-                  .tooltip(this.isFit ? "點擊切換為 100% 原寸" : "點擊重置為自適應 (Fit / 0)")
-                  .on_click((_e, cx) => this.toggleFit(cx))
-                  .child(div().text_size(11).font_medium().child(zoomLabel)),
-                // Zoom in
-                div().id("btn-zoom-in").size(20).flex().items_center().justify_center().rounded(4).cursor_pointer()
-                  .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-                  .tooltip("放大 (+)")
-                  .on_click((_e, cx) => this.zoomIn(cx))
-                  .child(div().font_bold().text_size(14).child("+"))
-              ])
-            )
-        )
         // Image display viewport
         .child(
           v_flex().id("image-viewport").flex_1().min_h(0).min_w(0).p(24)
@@ -572,60 +570,6 @@ export default class CodeEditorPane extends View {
       .on_action("code_editor_save", (_e, cx) => {
         this.save(cx);
       })
-      // Top Breadcrumb Bar (Scheme 1: VS Code Breadcrumb style, h=26)
-      .child(
-        h_flex().h(26).flex_none().px(10).gap(5).items_center().border_b(1).border_color(t.border).bg(t.background)
-          // Breadcrumbs (parent segments)
-          .children(parentCrumbs.map(seg => (
-            h_flex().gap(5).items_center().children([
-              div().text_size(11).text_color(t.dim).child(seg),
-              div().text_size(10).text_color(t.dim).child("›")
-            ])
-          )))
-          // Current file name
-          .child(div().font_semibold().text_size(12).text_color(t.foreground).child(fileName))
-          // Dirty indicator dot
-          .when(this.isDirty, el => el.child(
-            div().size(6).rounded(3).bg(t.ansi3).tooltip("未儲存變更")
-          ))
-          // Spacer
-          .child(div().flex_1())
-          // Markdown Preview / Source 兩段切換
-          .when(this.isMarkdown, el => el.child(
-            h_flex().p(2).gap(2).rounded(5).bg(t.raised).border_1().border_color(t.border).items_center().children([
-              div().id("btn-md-preview").h(18).px(7).flex().items_center().rounded(3).cursor_pointer()
-                .text_size(11).font_medium()
-                .when(this.mdPreview, b => b.bg(t.background).text_color(t.foreground))
-                .when(!this.mdPreview, b => b.text_color(t.dim).hover(s => s.text_color(t.foreground)))
-                .on_click((_e, cx) => this.setMarkdownPreview(true, cx))
-                .child("Preview"),
-              div().id("btn-md-source").h(18).px(7).flex().items_center().rounded(3).cursor_pointer()
-                .text_size(11).font_medium()
-                .when(!this.mdPreview, b => b.bg(t.background).text_color(t.foreground))
-                .when(this.mdPreview, b => b.text_color(t.dim).hover(s => s.text_color(t.foreground)))
-                .on_click((_e, cx) => this.setMarkdownPreview(false, cx))
-                .child("Source")
-            ])
-          ))
-          // Revert button (only visible when dirty)
-          .when(this.isDirty, el => el.child(
-            div().id("btn-revert").size(20).flex().items_center().justify_center().rounded(4).cursor_pointer()
-              .text_color(t.muted)
-              .hover(s => s.bg(t.hover).text_color(t.foreground))
-              .tooltip("放棄變更，復原為磁碟檔案")
-              .on_click((_e, cx) => this.revert(cx))
-              .child(svg("mods/pierre-tree-files-editor/icons/undo.svg").size(12))
-          ))
-          // Save Button (Pure SVG icon button, no background highlight)
-          .child(
-            div().id("btn-save").size(20).flex().items_center().justify_center().rounded(4).cursor_pointer()
-              .text_color(this.isDirty ? t.foreground : t.dim)
-              .hover(s => s.bg(t.hover).text_color(t.foreground))
-              .tooltip(this.isDirty ? "儲存檔案 (⌘S)" : "已是最新版本")
-              .on_click((_e, cx) => this.save(cx))
-              .child(svg("mods/pierre-tree-files-editor/icons/save.svg").size(12))
-          )
-      )
       // Editor body or loading/error
       .when(this.loading, el => el.child(
         h_flex().flex_1().items_center().justify_center().child(

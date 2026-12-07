@@ -92,29 +92,30 @@
             {
               "id": "main",
               "type": "block",
+              "background": "border",
               "content": {
                 "tab": "active",
                 "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "reveal": "always",
-                    "height": 41,
-                    "position": "top"
-                  },
+                  "gap": 1,
                   "background": "background",
                   "border": {
                     "width": 1,
-                    "color": "border"
+                    "color": "background"
                   },
                   "focus": {
                     "width": 1,
                     "color": "accent"
                   },
-                  "radius": 0,
-                  "gap": 0,
-                  "lone": true
+                  "focus_lone": false,
+                  "veil": 0.15,
+                  "lone": true,
+                  "header": {
+                    "content": {
+                      "mod": "sheet-pane"
+                    },
+                    "program_background": true,
+                    "height": 32
+                  }
                 }
               }
             }

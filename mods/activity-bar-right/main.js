@@ -19,7 +19,7 @@ export default class RightActivityBar extends View {
     const body = find(root, "panel-body");
 
     const isPanelOpen = panel && !panel.hidden;
-    const activeChild = body?.active ?? "files";
+    const activeChild = body?.active ?? "changes";
 
     const item = (id, icon, label, active, onClick, badge) => {
       return div()
@@ -81,15 +81,6 @@ export default class RightActivityBar extends View {
       .bg(t.chrome)
       .items_center()
       .py(4)
-      .child(
-        item(
-          "btn-act-files",
-          "files",
-          "檔案總管 (Explorer)",
-          isPanelOpen && activeChild === "files",
-          () => togglePanel("files")
-        )
-      )
       .child(
         item(
           "btn-act-git",

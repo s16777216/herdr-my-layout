@@ -47,40 +47,59 @@
           "children": [
             {
               "id": "sidebar",
-          "type": "column",
-          "children": [
-            {
-              "id": "spaces",
-              "type": "block",
-              "content": {
-                "mod": "workspace-spaces"
+              "type": "column",
+              "divider": {
+                "width": 1,
+                "color": "border",
+                "hover": "accent",
+                "active": "accent"
               },
+              "children": [
+                {
+                  "id": "sidebar-top",
+                  "type": "stack",
+                  "active": "spaces",
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90,
+                  "children": [
+                    {
+                      "id": "spaces",
+                      "type": "block",
+                      "content": {
+                        "mod": "workspace-spaces"
+                      }
+                    },
+                    {
+                      "id": "files",
+                      "type": "block",
+                      "content": {
+                        "mod": "pierre-tree-files"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "agents",
+                  "type": "block",
+                  "content": {
+                    "mod": "workspace-agents"
+                  },
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 90
+                }
+              ],
               "size": {
-                "weight": 1
+                "px": 240
               },
-              "min": 90
+              "min": 0,
+              "max": 480,
+              "background": "chrome",
+              "hidden": false
             },
-            {
-              "id": "agents",
-              "type": "block",
-              "content": {
-                "mod": "workspace-agents"
-              },
-              "size": {
-                "weight": 1
-              },
-              "min": 90
-            }
-          ],
-          "size": {
-            "px": 240
-          },
-          "min": 0,
-          "max": 480,
-          "background": "chrome",
-          "resizable": false,
-          "hidden": false
-        },
         {
           "id": "work",
           "type": "column",
@@ -133,34 +152,27 @@
           "id": "panel",
           "type": "column",
           "children": [
-            {
-              "id": "panel-body",
-              "type": "stack",
-              "children": [
                 {
-                  "id": "files",
-                  "type": "block",
-                  "content": {
-                    "mod": "pierre-tree-files"
-                  }
-                },
-                {
-                  "id": "changes",
-                  "type": "block",
-                  "content": {
-                    "mod": "git"
-                  }
-                },
-                {
-                  "id": "openspec",
-                  "type": "block",
-                  "content": {
-                    "mod": "openspec"
-                  }
+                  "id": "panel-body",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "changes",
+                      "type": "block",
+                      "content": {
+                        "mod": "git"
+                      }
+                    },
+                    {
+                      "id": "openspec",
+                      "type": "block",
+                      "content": {
+                        "mod": "openspec"
+                      }
+                    }
+                  ],
+                  "active": "changes"
                 }
-              ],
-              "active": "files"
-            }
           ],
           "size": {
             "px": 320

@@ -16,7 +16,14 @@ export default class LeftActivityBar extends View {
     const t = theme();
     const root = layout();
     const sb = find(root, "sidebar");
-    const isSidebarOpen = !sb?.hidden && (sb?.size?.px ?? 0) > 44;
+    const topStack = find(root, "sidebar-top");
+    const agentsNode = find(root, "agents");
+    const isSidebarVisible = !sb?.hidden && (sb?.size?.px ?? 0) > 44;
+    const isTopOpen = isSidebarVisible && !topStack?.hidden;
+    const activeTop = topStack?.active ?? "spaces";
+    const isSpacesOpen = isTopOpen && activeTop === "spaces";
+    const isFilesOpen = isTopOpen && activeTop === "files";
+    const isAgentsOpen = isSidebarVisible && !agentsNode?.hidden;
 
     const allAgents = agents() ?? [];
     const blockedCount = allAgents.filter((a) => a.status === "blocked").length;
@@ -81,17 +88,56 @@ export default class LeftActivityBar extends View {
             .bg(t.working)
         : null;
 
-    const toggleSidebar = () => {
+    const toggleTop = (childId) => {
       const curRoot = layout();
       const curSb = find(curRoot, "sidebar");
-      if (curSb?.hidden) {
-        run("layout.show", { id: "sidebar" });
-        const savedW = shared("sidebar.user_width") ?? 268;
-        run("layout.resize", { id: "sidebar", px: savedW });
+      const curTop = find(curRoot, "sidebar-top");
+      const curAgents = find(curRoot, "agents");
+      const sbOpen = !curSb?.hidden && (curSb?.size?.px ?? 0) > 44;
+      const topOpen = sbOpen && !curTop?.hidden;
+      const agentsOpen = sbOpen && !curAgents?.hidden;
+
+      if (topOpen && (curTop?.active ?? "spaces") === childId) {
+        run("layout.hide", { id: "sidebar-top" });
+        if (!agentsOpen) {
+          const curW = curSb?.size?.px ?? 240;
+          if (curW > 44) setShared("sidebar.user_width", curW);
+          run("layout.hide", { id: "sidebar" });
+        }
       } else {
-        const curW = curSb?.size?.px ?? 268;
-        if (curW > 44) setShared("sidebar.user_width", curW);
-        run("layout.hide", { id: "sidebar" });
+        run("layout.select", { stack: "sidebar-top", child: childId });
+        run("layout.show", { id: "sidebar-top" });
+        if (!sbOpen) {
+          run("layout.show", { id: "sidebar" });
+          const savedW = shared("sidebar.user_width") ?? 240;
+          run("layout.resize", { id: "sidebar", px: savedW });
+        }
+      }
+    };
+
+    const toggleAgents = () => {
+      const curRoot = layout();
+      const curSb = find(curRoot, "sidebar");
+      const curTop = find(curRoot, "sidebar-top");
+      const curAgents = find(curRoot, "agents");
+      const sbOpen = !curSb?.hidden && (curSb?.size?.px ?? 0) > 44;
+      const topOpen = sbOpen && !curTop?.hidden;
+      const agentsOpen = sbOpen && !curAgents?.hidden;
+
+      if (agentsOpen) {
+        run("layout.hide", { id: "agents" });
+        if (!topOpen) {
+          const curW = curSb?.size?.px ?? 240;
+          if (curW > 44) setShared("sidebar.user_width", curW);
+          run("layout.hide", { id: "sidebar" });
+        }
+      } else {
+        run("layout.show", { id: "agents" });
+        if (!sbOpen) {
+          run("layout.show", { id: "sidebar" });
+          const savedW = shared("sidebar.user_width") ?? 240;
+          run("layout.resize", { id: "sidebar", px: savedW });
+        }
       }
     };
 
@@ -103,14 +149,32 @@ export default class LeftActivityBar extends View {
       .py(4)
       .child(
         item(
-          "btn-act-sidebar",
+          "btn-act-spaces",
           "sidebar",
-          "工作區與代理人 (Spaces & Agents)",
-          isSidebarOpen,
-          toggleSidebar,
-          agentBadge
+          "工作區 (Spaces)",
+          isSpacesOpen,
+          () => toggleTop("spaces")
         )
       )
-      .child(div().flex_1());
+      .child(
+        item(
+          "btn-act-files",
+          "files",
+          "檔案總管 (Explorer)",
+          isFilesOpen,
+          () => toggleTop("files")
+        )
+      )
+      .child(div().flex_1())
+      .child(
+        item(
+          "btn-act-sessions",
+          "terminal",
+          "會話與代理人 (Sessions)",
+          isAgentsOpen,
+          toggleAgents,
+          agentBadge
+        )
+      );
   }
 }

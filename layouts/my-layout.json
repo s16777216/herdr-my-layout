@@ -173,23 +173,12 @@
                   "content": {
                     "mod": "git"
                   }
-                }
-              ]
-            },
-            {
-              "id": "panel-bottom",
-              "type": "stack",
-              "active": "openspec",
-              "size": {
-                "weight": 1
-              },
-              "min": 90,
-              "children": [
+                },
                 {
-                  "id": "openspec",
+                  "id": "openspec-ash",
                   "type": "block",
                   "content": {
-                    "mod": "openspec"
+                    "mod": "openspec-ash"
                   }
                 }
               ]

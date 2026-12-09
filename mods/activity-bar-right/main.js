@@ -17,13 +17,10 @@ export default class RightActivityBar extends View {
     const root = layout();
     const panel = find(root, "panel");
     const topStack = find(root, "panel-top");
-    const bottomStack = find(root, "panel-bottom");
 
     const isPanelOpen = Boolean(panel && !panel.hidden);
     const isTopOpen = isPanelOpen && !topStack?.hidden;
-    const isBottomOpen = isPanelOpen && !bottomStack?.hidden;
     const activeTop = topStack?.active ?? "changes";
-    const activeBottom = bottomStack?.active ?? "openspec";
 
     const item = (id, icon, label, active, onClick, badge) => {
       return div()
@@ -64,23 +61,18 @@ export default class RightActivityBar extends View {
         .when(Boolean(badge), (el) => el.child(badge));
     };
 
-    const toggleSection = (stackId, otherStackId, childId, defaultChild) => {
+    const toggleTop = (childId) => {
       const curRoot = layout();
       const curPanel = find(curRoot, "panel");
-      const curStack = find(curRoot, stackId);
-      const curOther = find(curRoot, otherStackId);
+      const curStack = find(curRoot, "panel-top");
       const panelOpen = Boolean(curPanel && !curPanel.hidden);
       const stackOpen = panelOpen && !curStack?.hidden;
-      const otherOpen = panelOpen && !curOther?.hidden;
 
-      if (stackOpen && (curStack?.active ?? defaultChild) === childId) {
-        run("layout.hide", { id: stackId });
-        if (!otherOpen) {
-          run("layout.hide", { id: "panel" });
-        }
+      if (stackOpen && (curStack?.active ?? "changes") === childId) {
+        run("layout.hide", { id: "panel" });
       } else {
-        run("layout.select", { stack: stackId, child: childId });
-        run("layout.show", { id: stackId });
+        run("layout.select", { stack: "panel-top", child: childId });
+        run("layout.show", { id: "panel-top" });
         if (!panelOpen) {
           run("layout.show", { id: "panel" });
         }
@@ -99,18 +91,18 @@ export default class RightActivityBar extends View {
           "git-branch",
           "版本控制與變更 (Source Control)",
           isTopOpen && activeTop === "changes",
-          () => toggleSection("panel-top", "panel-bottom", "changes", "changes")
+          () => toggleTop("changes")
         )
       )
-      .child(div().flex_1())
       .child(
         item(
-          "btn-act-openspec",
-          "mods/openspec/icons/list-todo.svg",
-          "OpenSpec 規格與變更 (OpenSpec Changes)",
-          isBottomOpen && activeBottom === "openspec",
-          () => toggleSection("panel-bottom", "panel-top", "openspec", "openspec")
+          "btn-act-openspec-ash",
+          "mods/openspec-ash/openspec.svg",
+          "OpenSpec (AshMcConnell)",
+          isTopOpen && activeTop === "openspec-ash",
+          () => toggleTop("openspec-ash")
         )
-      );
+      )
+      .child(div().flex_1());
   }
 }

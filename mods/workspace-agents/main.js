@@ -1,7 +1,7 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, hc, notify, home, readTextFile } from "herdr";
 
 function find(node, id) {
@@ -90,21 +90,26 @@ function isAgent(agent, term) {
   return false;
 }
 
-function findLastMatchingJsonl(text, keyName, matchVal, targetField) {
-  if (!text) return null;
-  const chunk = text.length > 80000 ? text.slice(-80000) : text;
+function findLastMatchingJsonl(text, keyName, matchVal, targetField, opts = {}) {
+  if (!text || !matchVal) return null;
+  const { excludeIds = null, minTimestamp = 0 } = opts;
+  const chunk = text.length > 160000 ? text.slice(-160000) : text;
   const lines = chunk.split("\n");
-  const normMatch = matchVal ? matchVal.toLowerCase().replace(/\\/g, "/").replace(/\/+$/, "") : "";
+  const normMatch = matchVal.toLowerCase().replace(/\\/g, "/").replace(/\/+$/, "");
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].trim();
     if (!line) continue;
     try {
       const obj = JSON.parse(line);
+      const id = obj[targetField];
+      if (!id) continue;
+      if (excludeIds && excludeIds.has(id)) continue;
+      if (minTimestamp > 0 && typeof obj.timestamp === "number" && obj.timestamp < minTimestamp) continue;
       const val = obj[keyName];
       if (val) {
         const normVal = String(val).toLowerCase().replace(/\\/g, "/").replace(/\/+$/, "");
-        if (normVal === normMatch || normVal.endsWith(normMatch) || normMatch.endsWith(normVal)) {
-          return obj[targetField] || null;
+        if (normVal === normMatch) {
+          return id;
         }
       }
     } catch {}
@@ -112,39 +117,40 @@ function findLastMatchingJsonl(text, keyName, matchVal, targetField) {
   return null;
 }
 
-async function resolveRealSessionId(progKey, cwd, title) {
+async function resolveRealSessionId(progKey, cwd, title, opts = {}) {
   const key = (progKey || "").toLowerCase();
   const h = home();
+  const { excludeIds = null, minTimestamp = 0 } = opts;
   try {
     if (key === "antigravity" || key === "agy") {
       const text = await readTextFile(`${h}/.gemini/antigravity-cli/history.jsonl`).catch(() => null);
-      const id = findLastMatchingJsonl(text, "workspace", cwd, "conversationId");
+      const id = findLastMatchingJsonl(text, "workspace", cwd, "conversationId", opts);
       if (id) return id;
     }
     if (key === "claude" || key === "claude-code") {
       const text = await readTextFile(`${h}/.claude/history.jsonl`).catch(() => null);
-      const id = findLastMatchingJsonl(text, "project", cwd, "sessionId");
+      const id = findLastMatchingJsonl(text, "project", cwd, "sessionId", opts);
       if (id) return id;
     }
     if (key === "codex") {
       const text = await readTextFile(`${h}/.codex/session_index.jsonl`).catch(() => null);
-      if (text) {
-        const chunk = text.length > 50000 ? text.slice(-50000) : text;
+      if (text && title) {
+        const chunk = text.length > 80000 ? text.slice(-80000) : text;
         const lines = chunk.trim().split("\n");
-        const normTitle = title ? title.toLowerCase() : "";
-        let newestId = null;
+        const normTitle = title.toLowerCase();
         for (let i = lines.length - 1; i >= 0; i--) {
           try {
             const obj = JSON.parse(lines[i]);
-            if (obj.id) {
-              if (!newestId) newestId = obj.id;
-              if (normTitle && obj.thread_name && normTitle.includes(obj.thread_name.toLowerCase())) {
-                return obj.id;
-              }
+            if (!obj.id || (excludeIds && excludeIds.has(obj.id))) continue;
+            if (minTimestamp > 0 && obj.updated_at) {
+              const ts = Date.parse(obj.updated_at);
+              if (Number.isFinite(ts) && ts < minTimestamp) continue;
+            }
+            if (obj.thread_name && normTitle.includes(obj.thread_name.toLowerCase())) {
+              return obj.id;
             }
           } catch {}
         }
-        if (newestId) return newestId;
       }
     }
   } catch {}
@@ -216,7 +222,18 @@ function extractSessionId(agent, terminal) {
 
 export default class Agents extends View {
   init(_props, cx) {
-    if (props()?.sortMenu || props()?.sessionMenu) return;
+    if (props()?.sortMenu || props()?.sessionMenu || props()?.activeMenu) return;
+    if (props()?.renameSession) {
+      const s = props().renameSession;
+      const initial = s?.displayName || s?.tabName || s?.title || s?.program?.name || "";
+      this.renameInput = InputState.new({ value: initial });
+      this.renameInput.on("submit", () => this.submitRename());
+      this.handle = cx.focus_handle();
+      if (initial) this.renameInput.set_selected_range({ start: 0, end: initial.length });
+      this.renameInput.focus();
+      cx.timer.after(120, () => this.renameInput?.focus());
+      return;
+    }
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -225,7 +242,6 @@ export default class Agents extends View {
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
-    this.realSessionIds = new Map();
     this.seenLiveKeys = new Set();
     this.hoveredDormant = null;
     this.resumingSession = null;
@@ -252,6 +268,29 @@ export default class Agents extends View {
     } catch {}
   }
 
+  submitRename() {
+    const s = props()?.renameSession;
+    const name = (this.renameInput?.value() ?? "").trim();
+    if (s && name) {
+      setShared("workspace-agents.session_action", { seq: Date.now(), mode: "rename", session: s, name });
+    }
+    closeOverlay(props().overlay);
+  }
+
+  renameSession(key, name, cx) {
+    const sessions = this.loadSessions();
+    if (sessions[key]) {
+      sessions[key].displayName = name;
+      sessions[key].tabName = name;
+      this.saveSessions(sessions);
+      if (this.cachedSessions?.[key]) {
+        this.cachedSessions[key].displayName = name;
+        this.cachedSessions[key].tabName = name;
+      }
+      if (cx) cx.notify();
+    }
+  }
+
   deleteSession(key, cx) {
     const sessions = this.loadSessions();
     delete sessions[key];
@@ -263,18 +302,26 @@ export default class Agents extends View {
   resolveAllSessions(cx) {
     cx.spawn(async (cx) => {
       const sessions = this.loadSessions();
+      const usedIds = new Set();
+      for (const s of Object.values(sessions)) {
+        if (s.sessionId && (s.sessionId.includes("-") || s.sessionId.length >= 16)) {
+          usedIds.add(s.sessionId);
+        }
+      }
       let dirty = false;
       for (const s of Object.values(sessions)) {
         if (!s.sessionId || (!s.sessionId.includes("-") && s.sessionId.length < 16)) {
-          const realId = await resolveRealSessionId(s.program?.key, s.cwd, s.displayName || s.title);
+          const minTimestamp = s.createdAt ? s.createdAt - 5000 : 0;
+          const realId = await resolveRealSessionId(s.program?.key, s.cwd, s.displayName || s.title, {
+            excludeIds: usedIds,
+            minTimestamp,
+          });
           if (realId) {
             s.sessionId = realId;
             s.shortTag = realId.slice(0, 7);
-            if (s.cwd) this.realSessionIds.set(s.cwd, realId);
+            usedIds.add(realId);
             dirty = true;
           }
-        } else if (s.cwd && s.sessionId) {
-          this.realSessionIds.set(s.cwd, s.sessionId);
         }
       }
       if (dirty) {
@@ -291,22 +338,27 @@ export default class Agents extends View {
     const currentLiveKeys = new Set();
     let dirty = false;
 
-    const resumingKey = (this.resumingSession && (now - this.resumingSession.at < 15000))
-      ? this.resumingSession.key
+    const resuming = (this.resumingSession && (now - this.resumingSession.at < 15000))
+      ? this.resumingSession
       : null;
 
     for (const a of liveAgents ?? []) {
       const term = terminalMap.get(a.address);
       if (!isAgent(a, term)) continue;
 
-      let sessionId = extractSessionId(a, term);
-      if ((!sessionId.includes("-") && sessionId.length < 16) && term?.cwd) {
-        const cached = this.realSessionIds?.get(term.cwd);
-        if (cached) sessionId = cached;
-      }
-      const hasRealUuid = sessionId && (sessionId.includes("-") || sessionId.length >= 16);
-      const shortTag = hasRealUuid ? sessionId.slice(0, 7) : "";
       const key = `${a.space}::${a.tab}`;
+      const prev = sessions[key];
+      let sessionId = extractSessionId(a, term);
+      let hasRealUuid = Boolean(sessionId && (sessionId.includes("-") || sessionId.length >= 16));
+
+      // Preserve existing real UUID if the terminal temporarily stops reporting it
+      const prevHasRealUuid = Boolean(prev?.sessionId && (prev.sessionId.includes("-") || prev.sessionId.length >= 16));
+      if (!hasRealUuid && prevHasRealUuid) {
+        sessionId = prev.sessionId;
+        hasRealUuid = true;
+      }
+
+      const shortTag = hasRealUuid ? sessionId.slice(0, 7) : "";
       currentLiveKeys.add(key);
       this.seenLiveKeys?.add(key);
 
@@ -328,15 +380,28 @@ export default class Agents extends View {
         cwd: term?.cwd ?? null,
         launchCmd: cli.cmd,
         launchArgv: cli.argv,
+        createdAt: prev?.createdAt ?? now,
         lastSeen: now,
       };
 
-      if (resumingKey && sessions[resumingKey] && resumingKey !== key) {
-        if (!next.sessionId && sessions[resumingKey].sessionId) {
-          next.sessionId = sessions[resumingKey].sessionId;
-          next.shortTag = sessions[resumingKey].shortTag;
+      const isNewlyResumedTab = Boolean(
+        resuming &&
+        resuming.key !== key &&
+        !resuming.existingKeys?.has(key) &&
+        a.space === resuming.space &&
+        (!resuming.programKey || a.program?.key === resuming.programKey)
+      );
+
+      if (isNewlyResumedTab) {
+        const resumingHasUuid = Boolean(resuming.sessionId && (resuming.sessionId.includes("-") || resuming.sessionId.length >= 16));
+        if (!hasRealUuid && resumingHasUuid) {
+          next.sessionId = resuming.sessionId;
+          next.shortTag = resuming.shortTag || resuming.sessionId.slice(0, 7);
+          hasRealUuid = true;
         }
-        delete sessions[resumingKey];
+        if (sessions[resuming.key]) {
+          delete sessions[resuming.key];
+        }
         this.resumingSession = null;
         dirty = true;
       } else if (hasRealUuid) {
@@ -348,7 +413,6 @@ export default class Agents extends View {
         }
       }
 
-      const prev = sessions[key];
       if (
         !prev ||
         prev.sessionId !== next.sessionId ||
@@ -389,11 +453,21 @@ export default class Agents extends View {
       if (s.space) run("space.select", { id: s.space });
 
       if (mode === "resume" && (!s.sessionId || (!s.sessionId.includes("-") && s.sessionId.length < 16))) {
-        const realId = await resolveRealSessionId(s.program?.key, s.cwd, s.displayName || s.title);
+        const sessions = this.loadSessions();
+        const usedIds = new Set();
+        for (const item of Object.values(sessions)) {
+          if (item.key !== s.key && item.sessionId && (item.sessionId.includes("-") || item.sessionId.length >= 16)) {
+            usedIds.add(item.sessionId);
+          }
+        }
+        const minTimestamp = s.createdAt ? s.createdAt - 5000 : 0;
+        const realId = await resolveRealSessionId(s.program?.key, s.cwd, s.displayName || s.title, {
+          excludeIds: usedIds,
+          minTimestamp,
+        });
         if (realId) {
           s.sessionId = realId;
           s.shortTag = realId.slice(0, 7);
-          const sessions = this.loadSessions();
           if (sessions[s.key]) {
             sessions[s.key].sessionId = realId;
             sessions[s.key].shortTag = s.shortTag;
@@ -417,7 +491,15 @@ export default class Agents extends View {
         }
       } else {
         notify({ title: `接續 ${s.program?.name || "Session"}`, body: "開啟新分頁並接續對話..." });
-        this.resumingSession = { key: s.key, at: Date.now() };
+        this.resumingSession = {
+          key: s.key,
+          space: s.space,
+          programKey: s.program?.key ?? null,
+          sessionId: s.sessionId,
+          shortTag: s.shortTag,
+          existingKeys: new Set((agents() ?? []).map((a) => `${a.space}::${a.tab}`)),
+          at: Date.now(),
+        };
         run("tab.new", {
           space: s.space,
           name: s.displayName || s.tabName || s.program?.name || "Session",
@@ -429,10 +511,104 @@ export default class Agents extends View {
     });
   }
 
+  activeMenu(t) {
+    const a = props()?.activeAgent;
+    const labelText = props()?.label || a?.program?.name || "Session";
+    const items = [
+      { id: "act-rename", label: "重新命名 (Rename)", icon: "square-pen", action: () => run("tab.rename", { id: a.tab }) },
+      { id: "act-pin", label: a?.pinned ? "取消釘選 (Unpin)" : "釘選到頂部 (Pin)", icon: a?.pinned ? "pin-off" : "pin", action: () => run("terminal.pin", { terminal: a.address, pinned: !a.pinned }) },
+      { id: "act-close", label: "關閉分頁 (Close)", icon: "x", danger: true, action: () => run("tab.close", { id: a.tab }) },
+    ];
+    return v_flex()
+      .w_full()
+      .p(5)
+      .bg(t.popover)
+      .text_size(12.5)
+      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).truncate().child(labelText))
+      .children(items.map((item) => h_flex()
+        .id(item.id)
+        .h(30)
+        .px(8)
+        .gap(9)
+        .rounded(7)
+        .items_center()
+        .cursor_pointer()
+        .text_color(item.danger ? t.ansi1 : t.foreground)
+        .hover((el) => el.bg(t.hover))
+        .on_click(() => {
+          closeOverlay(props().overlay);
+          item.action();
+        })
+        .child(svg(`mods/workspace-chrome/${item.icon}.svg`).size(13).flex_none().text_color(item.danger ? t.ansi1 : t.muted))
+        .child(div().flex_1().child(item.label))));
+  }
+
+  renameDialog(t) {
+    const s = props()?.renameSession;
+    return v_flex()
+      .id("rename-session-dialog")
+      .track_focus(this.handle)
+      .size_full()
+      .p(16)
+      .gap(12)
+      .bg(t.popover)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") {
+          closeOverlay(props().overlay);
+          cx.stop_propagation();
+        }
+      })
+      .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("重新命名 Session"))
+      .child(
+        div()
+          .w_full()
+          .child(Input.new(this.renameInput).w_full())
+      )
+      .child(
+        h_flex()
+          .w_full()
+          .justify_end()
+          .gap(8)
+          .child(
+            div()
+              .id("btn-rename-cancel")
+              .px(12)
+              .h(28)
+              .rounded(6)
+              .flex()
+              .items_center()
+              .cursor_pointer()
+              .text_size(12.5)
+              .text_color(t.muted)
+              .hover((el) => el.bg(t.hover).text_color(t.foreground))
+              .on_click(() => closeOverlay(props().overlay))
+              .child("取消")
+          )
+          .child(
+            div()
+              .id("btn-rename-ok")
+              .px(12)
+              .h(28)
+              .rounded(6)
+              .flex()
+              .items_center()
+              .cursor_pointer()
+              .bg(t.accent)
+              .text_size(12.5)
+              .font_medium()
+              .text_color(t.solid_foreground ?? "#000000")
+              .hover((el) => el.opacity(0.88))
+              .on_click(() => this.submitRename())
+              .child("確定")
+          )
+      );
+  }
+
   sessionMenu(t) {
     const s = props()?.session;
     const items = [
-      { id: "ses-resume", label: "接續對話 (Resume)", icon: "play", mode: "resume" },
+      { id: "ses-resume", label: "接續對話 (Resume)", icon: "terminal", mode: "resume" },
+      { id: "ses-rename", label: "重新命名 (Rename)", icon: "square-pen", mode: "open_rename" },
       { id: "ses-new", label: "開立新對話 (New)", icon: "plus", mode: "new" },
       { id: "ses-dismiss", label: "移除紀錄 (Dismiss)", icon: "x", mode: "dismiss", danger: true },
     ];
@@ -453,8 +629,18 @@ export default class Agents extends View {
         .text_color(item.danger ? t.ansi1 : t.foreground)
         .hover((el) => el.bg(t.hover))
         .on_click(() => {
-          setShared("workspace-agents.session_action", { seq: Date.now(), mode: item.mode, session: s });
           closeOverlay(props().overlay);
+          if (item.mode === "open_rename") {
+            openOverlay({
+              mod: "workspace-agents",
+              kind: "dialog",
+              width: 360,
+              height: 132,
+              props: { renameSession: s },
+            });
+          } else {
+            setShared("workspace-agents.session_action", { seq: Date.now(), mode: item.mode, session: s });
+          }
         })
         .child(svg(`mods/workspace-chrome/${item.icon}.svg`).size(13).flex_none().text_color(item.danger ? t.ansi1 : t.muted))
         .child(div().flex_1().child(item.label))));
@@ -501,8 +687,9 @@ export default class Agents extends View {
         openOverlay({
           mod: "workspace-agents",
           kind: "popup",
+          at: "pointer",
           width: 210,
-          height: 126,
+          height: 156,
           props: { sessionMenu: true, session: s },
         });
       })
@@ -659,11 +846,14 @@ export default class Agents extends View {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     if (props()?.sessionMenu) return this.sessionMenu(t);
+    if (props()?.activeMenu) return this.activeMenu(t);
+    if (props()?.renameSession) return this.renameDialog(t);
     const pendingAction = shared("workspace-agents.session_action");
     if (pendingAction?.seq && pendingAction.seq !== this.lastActionSeq) {
       this.lastActionSeq = pendingAction.seq;
       if (pendingAction.session) {
         if (pendingAction.mode === "dismiss") this.deleteSession(pendingAction.session.key);
+        else if (pendingAction.mode === "rename" && pendingAction.name) this.renameSession(pendingAction.session.key, pendingAction.name, cx);
         else this.wakeDormantSession(pendingAction.session, pendingAction.mode || "resume", cx);
       }
     }
@@ -794,6 +984,17 @@ export default class Agents extends View {
           .gap(4)
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({
+            mod: "workspace-agents",
+            kind: "popup",
+            at: "pointer",
+            width: 210,
+            height: 126,
+            props: { activeMenu: true, activeAgent: a, label: name },
+          });
+        })
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
       }
@@ -838,6 +1039,17 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({
+            mod: "workspace-agents",
+            kind: "popup",
+            at: "pointer",
+            width: 210,
+            height: 126,
+            props: { activeMenu: true, activeAgent: a, label: name },
+          });
+        })
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();

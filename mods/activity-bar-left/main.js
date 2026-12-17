@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, layout, agents, shared, setShared } from "herdr";
+import { theme, run, layout, agents, spaces, shared, setShared } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -12,12 +12,27 @@ function find(node, id) {
 }
 
 export default class LeftActivityBar extends View {
+  init() {
+    this.lastSpaceId = (spaces() ?? []).find((s) => s.active)?.id ?? null;
+  }
+
   render() {
     const t = theme();
     const root = layout();
     const sb = find(root, "sidebar");
     const topStack = find(root, "sidebar-top");
     const agentsNode = find(root, "agents");
+
+    const curSpaceId = (spaces() ?? []).find((s) => s.active)?.id ?? null;
+    if (curSpaceId && this.lastSpaceId && curSpaceId !== this.lastSpaceId) {
+      this.lastSpaceId = curSpaceId;
+      if (topStack && (topStack.active !== "spaces" || topStack.hidden)) {
+        run("layout.select", { stack: "sidebar-top", child: "spaces" });
+        run("layout.show", { id: "sidebar-top" });
+      }
+    } else if (curSpaceId && !this.lastSpaceId) {
+      this.lastSpaceId = curSpaceId;
+    }
     const isSidebarVisible = !sb?.hidden && (sb?.size?.px ?? 0) > 44;
     const isTopOpen = isSidebarVisible && !topStack?.hidden;
     const activeTop = topStack?.active ?? "spaces";
